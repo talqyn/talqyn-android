@@ -3,8 +3,10 @@ package com.talqyn.sdk
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.transformWhile
 
@@ -86,7 +88,24 @@ public class TalqynConsultantApi internal constructor(
             logHandler.log(TalqynLogEvent.Level.Warning, "consultant stream ended without a done event")
             throw TalqynException.Transport(TalqynConnectionLostException("the consultant stream ended before its done event"))
         }
-    }.flowOn(client.decodeDispatcher)
+    }
+        // `flowOn` hands events over through a buffer, and a failure thrown on the reading side
+        // cancels the collector without letting it drain: the events that arrived before a cut
+        // would be lost. The failure travels through the buffer behind them instead.
+        .map<TalqynConsultantEvent, Delivery> { Delivery.Event(it) }
+        .catch { emit(Delivery.Failure(it)) }
+        .flowOn(client.decodeDispatcher)
+        .map { delivery ->
+            when (delivery) {
+                is Delivery.Event -> delivery.event
+                is Delivery.Failure -> throw delivery.error
+            }
+        }
+
+    private sealed interface Delivery {
+        class Event(val event: TalqynConsultantEvent) : Delivery
+        class Failure(val error: Throwable) : Delivery
+    }
 
     /**
      * Asks the consultant a plain question.

@@ -135,22 +135,26 @@ class ConsultantStreamTest {
      */
     @Test
     fun streamCutBeforeDoneThrowsAfterDeliveredEvents() = runBlocking {
-        val transport = StubTransport()
-        transport.enqueueDeviceToken()
-        transport.enqueueStream(
-            listOf(
-                "event: status", "data: {\"stage\":\"thinking\"}", "",
-                "event: delta", "data: {\"text\":\"Here\"}", "",
-            ),
-        )
+        // The stream is decoded on another thread, and a cut that overtook the events before it
+        // lost them only now and then: once rarely catches it, a few hundred times always does.
+        repeat(500) {
+            val transport = StubTransport()
+            transport.enqueueDeviceToken()
+            transport.enqueueStream(
+                listOf(
+                    "event: status", "data: {\"stage\":\"thinking\"}", "",
+                    "event: delta", "data: {\"text\":\"Here\"}", "",
+                ),
+            )
 
-        val talqyn = TestFixtures.client(transport = transport)
-        val events = ArrayList<TalqynConsultantEvent>()
-        val error = expectFailure<TalqynException.Transport>("expected the cut to be reported") {
-            talqyn.consultant.ask("question").collect { events.add(it) }
+            val talqyn = TestFixtures.client(transport = transport)
+            val events = ArrayList<TalqynConsultantEvent>()
+            val error = expectFailure<TalqynException.Transport>("expected the cut to be reported") {
+                talqyn.consultant.ask("question").collect { events.add(it) }
+            }
+            assertTrue("got ${error.cause}", error.cause is TalqynConnectionLostException)
+            assertEquals("what arrived before the cut is delivered first", 2, events.size)
         }
-        assertTrue("got ${error.cause}", error.cause is TalqynConnectionLostException)
-        assertEquals("what arrived before the cut is delivered first", 2, events.size)
     }
 
     /** A dismissed screen stops reading. That cancels the request behind the stream, and it is not a cut stream. */
