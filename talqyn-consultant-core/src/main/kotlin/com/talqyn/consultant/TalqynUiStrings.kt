@@ -94,6 +94,7 @@ public data class TalqynUiStrings(
     val send: String,
     val stop: String,
     val answerReady: String,
+    @Deprecated("Not shown: a product card without a rating has no rating line.")
     val noReviews: String,
     val historyTitle: String,
     val historyEmpty: String,

@@ -29,6 +29,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
@@ -66,6 +67,9 @@ internal enum class TalqynCardStyle {
     val layout: TalqynProductCardLayout
         get() = if (this == Row) TalqynProductCardLayout.Horizontal else TalqynProductCardLayout.Vertical
 }
+
+internal val TalqynProduct.showsRating: Boolean
+    get() = (rating ?: 0.0) > 0 && reviewsCount > 0
 
 /** A titled carousel of a turn's products. */
 @Immutable
@@ -176,7 +180,9 @@ private fun TalqynProductDetails(product: TalqynProduct, style: TalqynCardStyle,
             minLines = if (style == TalqynCardStyle.Compact) 2 else 1,
             overflow = TextOverflow.Ellipsis,
         )
-        TalqynRatingRow(product.rating, product.reviewsCount)
+        // A catalog without ratings looks like a product nobody reviewed, so no "no reviews". A vertical
+        // card keeps the empty line to match its neighbours' height; a row gives it back.
+        TalqynRatingRow(product, keepsEmptyLine = style.layout == TalqynProductCardLayout.Vertical)
 
         val priceText: @Composable () -> Unit = {
             if (price != null) {
@@ -222,12 +228,12 @@ private fun TalqynProductDetails(product: TalqynProduct, style: TalqynCardStyle,
     }
 }
 
-/** The score, the stars, and the review count — or "no reviews". */
+/** The score, the stars, and the review count. */
 @Composable
-internal fun TalqynRatingRow(rating: Double?, reviews: Int) {
+internal fun TalqynRatingRow(product: TalqynProduct, keepsEmptyLine: Boolean) {
     val talqyn = LocalTalqyn.current
     val colors = talqyn.colors
-    val hasRating = (rating ?: 0.0) > 0 && reviews > 0
+    val fonts = talqyn.fonts
     // The score is written the way the copy's language writes a number: `4,8` on a Russian
     // screen, whatever the phone is set to.
     val formatter = remember(talqyn.strings.locale) {
@@ -236,25 +242,34 @@ internal fun TalqynRatingRow(rating: Double?, reviews: Int) {
             maximumFractionDigits = 1
         }
     }
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 18.dp)) {
-        if (hasRating) {
-            BasicText(formatter.format(rating ?: 0.0), style = talqyn.fonts.captionBold.copy(color = colors.textSecondary))
-            Spacer(Modifier.width(4.dp))
-            val filled = (rating ?: 0.0).roundToInt()
-            Row(horizontalArrangement = Arrangement.spacedBy(1.dp)) {
-                repeat(5) { index ->
-                    TalqynIconImage(
-                        icon = if (index < filled) talqyn.icons.ratingStarFilled else talqyn.icons.ratingStar,
-                        tint = colors.rating,
-                        size = 11.dp,
-                    )
-                }
+    val rating = product.rating
+    if (!product.showsRating || rating == null) {
+        if (keepsEmptyLine) {
+            // Empty texts in the rated line's fonts: as tall as it at any text size.
+            Row(Modifier.heightIn(min = 18.dp).clearAndSetSemantics {}) {
+                BasicText("", style = fonts.captionBold)
+                BasicText("", style = fonts.caption)
             }
-            Spacer(Modifier.width(6.dp))
         }
+        return
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 18.dp)) {
+        BasicText(formatter.format(rating), style = fonts.captionBold.copy(color = colors.textSecondary))
+        Spacer(Modifier.width(4.dp))
+        val filled = rating.roundToInt()
+        Row(horizontalArrangement = Arrangement.spacedBy(1.dp)) {
+            repeat(5) { index ->
+                TalqynIconImage(
+                    icon = if (index < filled) talqyn.icons.ratingStarFilled else talqyn.icons.ratingStar,
+                    tint = colors.rating,
+                    size = 11.dp,
+                )
+            }
+        }
+        Spacer(Modifier.width(6.dp))
         BasicText(
-            text = if (hasRating) "($reviews)" else talqyn.strings.noReviews,
-            style = talqyn.fonts.caption.copy(color = colors.textTertiary),
+            text = "(${product.reviewsCount})",
+            style = fonts.caption.copy(color = colors.textTertiary),
             maxLines = 1,
         )
     }
